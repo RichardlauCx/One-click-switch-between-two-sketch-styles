@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>素描质感视频批量生成系统（分步调试版）｜奈之何科技</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="max-w-6xl mx-auto p-6 bg-gray-50">
+<!-- 标题区 -->
+<div class="text-center mb-8">
+    <h1 class="text-3xl font-bold text-gray-800 mb-2">AI素描质感视频批量生成系统（分步调试版）</h1>
+    <p class="text-gray-500">分步执行：上传→图生图→视频→查询，每步单独验证</p>
+</div>
+
+<!-- 操作区 -->
+<div class="bg-white p-6 rounded-xl shadow-md mb-6">
+    <h2 class="text-xl font-semibold mb-4 text-gray-700">分步操作</h2>
+    <div class="space-y-4">
+        <!-- 新增：素描风格切换开关 -->
+        <div class="mb-4">
+            <label class="block mb-2 font-medium text-gray-600">选择素描风格：</label>
+            <div class="flex gap-6">
+                <label class="inline-flex items-center cursor-pointer">
+                    <input type="radio" name="sketchStyle" value="style1" checked class="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500">
+                    <span class="ml-2 text-gray-700">风格1：艺考素描高分卷</span>
+                </label>
+                <label class="inline-flex items-center cursor-pointer">
+                    <input type="radio" name="sketchStyle" value="style2" class="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500">
+                    <span class="ml-2 text-gray-700">风格2：央美超写实铅笔素描</span>
+                </label>
+            </div>
+        </div>
+
+        <div>
+            <label class="block mb-2 font-medium text-gray-600">批量上传原始图片（可多选）：</label>
+            <input type="file" id="fileInput" accept="image/*" multiple 
+                   class="w-full p-3 border border-gray-300 rounded-lg">
+        </div>
+        <div class="flex flex-wrap gap-3">
+            <button id="step1UploadBtn" class="flex-1 bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition">
+                📤 步骤1：批量上传图片（仅上传）
+            </button>
+            <button id="step2Img2ImgBtn" class="flex-1 bg-indigo-600 text-white py-3 px-4 rounded-lg hover:bg-indigo-700 transition" disabled>
+                🎨 步骤2：批量生成素描图（仅图生图）
+            </button>
+            <button id="step3VideoBtn" class="flex-1 bg-purple-600 text-white py-3 px-4 rounded-lg hover:bg-purple-700 transition" disabled>
+                🎬 步骤3：批量提交视频任务（仅视频）
+            </button>
+            <button id="step4QueryBtn" class="flex-1 bg-green-600 text-white py-3 px-4 rounded-lg hover:bg-green-700 transition" disabled>
+                🔍 步骤4：批量查询视频结果（仅查询）
+            </button>
+            <button id="resetBtn" class="flex-1 bg-gray-500 text-white py-3 px-4 rounded-lg hover:bg-gray-600 transition">
+                🔄 重置全部
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- 日志区 -->
+<div class="bg-white p-6 rounded-xl shadow-md mb-6">
+    <h2 class="text-xl font-semibold mb-3 text-gray-700">实时运行日志</h2>
+    <div id="log" class="h-36 bg-gray-100 p-3 rounded-lg text-sm overflow-y-auto font-mono"></div>
+</div>
+
+<!-- 任务列表 -->
+<div class="bg-white p-6 rounded-xl shadow-md mb-6">
+    <h2 class="text-xl font-semibold mb-4 text-gray-700">任务列表（分步状态）</h2>
+    <div id="taskList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+</div>
+
+<!-- 页脚 -->
+<div class="text-center text-gray-400 text-sm py-4">
+    技术提供 &nbsp;©&nbsp; 奈之何科技 &nbsp;|&nbsp; 技术支持：AIoT健康管理·AIGC视觉生成
+</div>
+
+<script>
+// ====================== 官方接口配置 ======================
+const API_KEY = "sk-k6dnoRX0b8Sw3yYw4jTxnYqB1q9BcIIrLcUIifVVbwWIJYn2";
+const UPLOAD_API = "https://api.302.ai/302/upload-file";
+const IMG2IMG_API = "https://api.302.ai/doubao/images/generations";
+const VIDEO_API = "https://api.302.ai/doubao/drawing/jimeng_ti2v_v30_pro";
+const QUERY_API = "https://api.302.ai/doubao/drawing/jimeng_ti2v_v30_pro_result";
+
+// 配置参数：两种素描风格提示词（替换原有石膏提示词）
+const SKETCH_PROMPT_1 = "专业写实素描人像，炭笔 / 铅笔质感，细腻光影塑造，结构精准，明暗层次丰富，笔触自然，黑白灰关系明确，五官刻画生动立体，头发发丝蓬松有层次，皮肤质感通透，背景简洁，符合艺考素描头像高分卷标准，8K 高清，细节拉满";
+const SKETCH_PROMPT_2 = "原图原比例，将图片转换成超写实的铅笔素描，保留原图的构图、人物细节和场景元素，强调铅笔的勾勒线条，笔触，保持黑白灰的层次与光线明暗对比，细腻刻画五官立体、头发质感、衣物的褶皱以及背景，整体风格逼真且富有艺术感，央美水平。黑白色调，素描纸，比例 9:16。原比例，高清效果。";
+
+const SEEDREAM_MODEL = "doubao-seedream-5-0-260128";
+const VIDEO_PROMPT = "我要将参考图片生成视频 视频推近展示脸部特写 过程中脸要始终在画面里呈现 不要背对画面 丝滑蓬松长发 皮肤白净无杂色 小幅转动 流畅运镜 柔和光影 素描质感无水印，无文字，静态图片转动态 平稳无抖动 视频运行是不能让人物看着出现变形（不能改变人物特征） 可以眨一眨眼睛动一动头 让视频更生动自然";
+
+// 全局变量
+let originalFiles = [];
+let taskList = [];
+const fileInput = document.getElementById("fileInput");
+const step1UploadBtn = document.getElementById("step1UploadBtn");
+const step2Img2ImgBtn = document.getElementById("step2Img2ImgBtn");
+const step3VideoBtn = document.getElementById("step3VideoBtn");
+const step4QueryBtn = document.getElementById("step4QueryBtn");
+const resetBtn = document.getElementById("resetBtn");
+const logBox = document.getElementById("log");
+const taskListDom = document.getElementById("taskList");
+
+// 获取当前选中的素描提示词
+function getCurrentSketchPrompt() {
+    const selected = document.querySelector('input[name="sketchStyle"]:checked').value;
+    return selected === "style1" ? SKETCH_PROMPT_1 : SKETCH_PROMPT_2;
+}
+
+// 获取当前风格对应的视频比例（风格2固定9:16，风格1保持1:1）
+function getCurrentVideoConfig() {
+    const selected = document.querySelector('input[name="sketchStyle"]:checked').value;
+    return {
+        frames: 121,
+        aspect_ratio: selected === "style2" ? "9:16" : "1:1"
+    };
+}
+
+// 日志
+function log(text) {
+    logBox.innerHTML += `[${new Date().toLocaleTimeString()}] ${text}\n`;
+    logBox.scrollTop = logBox.scrollHeight;
+}
+
+// 重置
+function resetAll() {
+    originalFiles = [];
+    taskList = [];
+    fileInput.value = "";
+    taskListDom.innerHTML = "";
+    logBox.innerHTML = "";
+    step1UploadBtn.disabled = false;
+    step2Img2ImgBtn.disabled = true;
+    step3VideoBtn.disabled = true;
+    step4QueryBtn.disabled = true;
+}
+
+// 状态映射
+function getStatusText(task) {
+    const statusMap = {
+        "uploaded": { text: "已上传", color: "text-blue-600" },
+        "plaster_done": { text: "素描图已生成", color: "text-indigo-600" },
+        "video_submitted": { text: "视频任务已提交", color: "text-purple-600" },
+        "done": { text: "视频已完成", color: "text-green-600" },
+        "failed": { text: "失败", color: "text-red-600" }
+    };
+    return statusMap[task.status] || { text: "待处理", color: "text-gray-600" };
+}
+
+// 渲染任务列表
+function renderTaskList() {
+    taskListDom.innerHTML = "";
+    taskList.forEach((task, index) => {
+        const card = document.createElement("div");
+        card.className = "border border-gray-200 rounded-xl p-5 bg-white shadow-sm";
+        
+        const { text: statusText, color: statusColor } = getStatusText(task);
+        const plasterHtml = task.plasterUrl ? `
+            <div class="mt-2">
+                <p class="text-xs text-gray-500">素描图：</p>
+                <img src="${task.plasterUrl}" class="w-full h-32 object-cover rounded-lg mt-1">
+            </div>
+        ` : "";
+        const videoHtml = task.videoUrl ? `
+            <div class="mt-3 space-y-2">
+                <p class="text-xs text-gray-500">视频：</p>
+                <video controls class="w-full h-36 object-cover rounded-lg">
+                    <source src="${task.videoUrl}" type="video/mp4">
+                </video>
+                <p class="text-xs text-gray-500 break-all">URL：${task.videoUrl}</p>
+                <button onclick="navigator.clipboard.writeText('${task.videoUrl}')" 
+                        class="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded">
+                   复制链接
+                </button>
+            </div>
+        ` : "";
+
+        card.innerHTML = `
+            <p class="text-sm font-medium text-gray-700 mb-1">文件：${task.fileName}</p>
+            <p class="text-xs mb-2 ${statusColor}">${statusText}</p>
+            <p class="text-xs text-gray-400 break-all mb-2">原图URL：${task.originUrl || "-"}</p>
+            <p class="text-xs text-gray-400 break-all mb-2">TaskID：${task.taskId || "-"}</p>
+            ${plasterHtml}
+            ${videoHtml}
+        `;
+        taskListDom.appendChild(card);
+    });
+}
+
+// ====================== 文件上传 ======================
+async function uploadSingleFile(file) {
+    if (!file || !(file instanceof File)) {
+        throw new Error("无效的File对象");
+    }
+    log(`上传文件：${file.name}，大小：${(file.size/1024).toFixed(2)}KB`);
+
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+
+    const res = await fetch(UPLOAD_API, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${API_KEY}` },
+        body: formData
+    });
+
+    const data = await res.json();
+    log(`上传响应：${JSON.stringify(data)}`);
+
+    if (data.code !== 200 || !data.data) {
+        throw new Error(data.message || "上传失败");
+    }
+
+    log(`✅ 上传成功，URL：${data.data}`);
+    return data.data;
+}
+
+// ====================== 步骤1：批量上传 ======================
+async function step1BatchUpload() {
+    const files = Array.from(fileInput.files);
+    if (!files.length) {
+        alert("请先选择图片");
+        return;
+    }
+
+    originalFiles = files;
+    step1UploadBtn.disabled = true;
+    taskList = files.map(file => ({
+        fileName: file.name,
+        originUrl: "",
+        plasterUrl: "",
+        taskId: "",
+        videoUrl: "",
+        status: "pending"
+    }));
+    renderTaskList();
+
+    for (let i = 0; i < taskList.length; i++) {
+        try {
+            log(`===== 步骤1：上传第${i+1}张：${taskList[i].fileName} =====`);
+            taskList[i].originUrl = await uploadSingleFile(originalFiles[i]);
+            taskList[i].status = "uploaded";
+            renderTaskList();
+        } catch (e) {
+            taskList[i].status = "failed";
+            log(`第${i+1}张上传失败：${e.message}`);
+            renderTaskList();
+        }
+    }
+
+    step1UploadBtn.disabled = false;
+    step2Img2ImgBtn.disabled = false;
+    log("✅ 步骤1：批量上传完成");
+}
+
+// ====================== 步骤2：批量图生图 ======================
+async function step2BatchImg2Img() {
+    step2Img2ImgBtn.disabled = true;
+
+    for (let i = 0; i < taskList.length; i++) {
+        const task = taskList[i];
+        if (task.status !== "uploaded" || !task.originUrl) continue;
+
+        try {
+            log(`===== 步骤2：生成第${i+1}张素描图：${task.fileName} =====`);
+            const res = await fetch(IMG2IMG_API, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${API_KEY}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: SEEDREAM_MODEL,
+                    prompt: getCurrentSketchPrompt(), // 动态使用选中的提示词
+                    image: [task.originUrl],
+                    size: "2K",
+                    response_format: "url",
+                    watermark: false,
+                    sequential_image_generation: "disabled"
+                })
+            });
+
+            const data = await res.json();
+            const plasterUrl = data?.data?.[0]?.url;
+            if (!plasterUrl) throw new Error("素描图生成失败");
+
+            task.plasterUrl = plasterUrl;
+            task.status = "plaster_done";
+            log(`✅ 第${i+1}张素描图生成成功：${plasterUrl}`);
+            renderTaskList();
+        } catch (e) {
+            task.status = "failed";
+            log(`第${i+1}张素描图生成失败：${e.message}`);
+            renderTaskList();
+        }
+    }
+
+    step2Img2ImgBtn.disabled = false;
+    step3VideoBtn.disabled = false;
+    log("✅ 步骤2：批量图生图完成");
+}
+
+// ====================== 步骤3：批量提交视频任务 ======================
+async function step3BatchSubmitVideo() {
+    step3VideoBtn.disabled = true;
+
+    for (let i = 0; i < taskList.length; i++) {
+        const task = taskList[i];
+        if (task.status !== "plaster_done" || !task.plasterUrl) continue;
+
+        try {
+            log(`===== 步骤3：提交第${i+1}张视频任务：${task.fileName} =====`);
+            const res = await fetch(VIDEO_API, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${API_KEY}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    prompt: VIDEO_PROMPT,
+                    image_urls: [task.plasterUrl],
+                    ...getCurrentVideoConfig() // 动态适配视频比例
+                })
+            });
+
+            const data = await res.json();
+            const taskId = data?.data?.task_id;
+            if (!taskId) throw new Error("视频任务提交失败");
+
+            task.taskId = taskId;
+            task.status = "video_submitted";
+            log(`✅ 第${i+1}张视频任务提交成功：${taskId}`);
+            renderTaskList();
+        } catch (e) {
+            task.status = "failed";
+            log(`第${i+1}张视频任务提交失败：${e.message}`);
+            renderTaskList();
+        }
+    }
+
+    step3VideoBtn.disabled = false;
+    step4QueryBtn.disabled = false;
+    log("✅ 步骤3：批量视频任务提交完成");
+}
+
+// ====================== 步骤4：批量查询视频结果 ======================
+async function step4BatchQuery() {
+    step4QueryBtn.disabled = true;
+
+    for (let i = 0; i < taskList.length; i++) {
+        const task = taskList[i];
+        if (task.status !== "video_submitted" || !task.taskId) continue;
+
+        try {
+            log(`===== 步骤4：查询第${i+1}张视频任务：${task.taskId} =====`);
+            const res = await fetch(QUERY_API, {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${API_KEY}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ task_id: task.taskId })
+            });
+
+            const data = await res.json();
+            const status = data.data?.status;
+            if (status === "done" && data.data?.video_url) {
+                task.videoUrl = data.data.video_url;
+                task.status = "done";
+                log(`✅ 第${i+1}张视频生成完成：${task.videoUrl}`);
+            }
+            renderTaskList();
+        } catch (e) {
+            task.status = "failed";
+            log(`第${i+1}张查询失败：${e.message}`);
+            renderTaskList();
+        }
+    }
+
+    step4QueryBtn.disabled = false;
+    log("✅ 步骤4：批量查询完成");
+}
+
+// ====================== 绑定事件 ======================
+step1UploadBtn.addEventListener("click", step1BatchUpload);
+step2Img2ImgBtn.addEventListener("click", step2BatchImg2Img);
+step3VideoBtn.addEventListener("click", step3BatchSubmitVideo);
+step4QueryBtn.addEventListener("click", step4BatchQuery);
+resetBtn.addEventListener("click", resetAll);
+</script>
+</body>
+</html>
